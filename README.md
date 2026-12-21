@@ -1,4 +1,4 @@
-# Livtora • browser preview 0.11.3
+# Livtora • browser preview 0.12.0
 
 A free, installable document organizer for testing on desktop and mobile. Use sample records during this preview. The app has no document server, email verification, family inbox or backup. This edition is separate from the iPhone Xcode app and does not import its records.
 

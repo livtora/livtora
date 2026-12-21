@@ -41,13 +41,13 @@ const phone=(()=>{
   accountChrome(false)
   const intro=await read('unlock')
   const first=!intro
-  view.innerHTML=`<article class="entryPanel stack"><div class=logo><img alt="" src="./icon192.png">Livtora</div><h1>${first?'Create your library':'Welcome back'}</h1>
-   <p>${first?'Choose a unique passphrase for this browser. Keep it safe. There is no password reset.':'Enter your local passphrase to unlock your documents.'}</p>
+  view.innerHTML=`<article class="entryPanel stack"><div class=logo><img alt="" src="./icon192.png">Livtora</div><h1>${first?'Set up Livtora':'Welcome back'}</h1>
+   <p>${first?'Create a passphrase to unlock your documents on this device. Keep it safe. It cannot be reset.':'Enter your local passphrase to unlock your documents.'}</p>
    <form><label>Passphrase<input type=password name=pass minlength=12 required autocomplete=off placeholder="At least 12 characters"></label>
    ${first?'<label>Confirm passphrase<input type=password name=again required autocomplete=off></label>':''}
-   <p role=status></p><button class=primary>${first?'Create local library':'Unlock'}</button></form>
+   <p role=status></p><button class=primary>${first?'Get started':'Unlock'}</button></form>
    <small>Browser edition · Preview with sample files. Clearing site data, losing this device or removing the app may erase your records. No cloud sync.</small>
-   <details><summary>Install on this device</summary><p>On iPhone, use Safari → Share → Add to Home Screen. In Chrome or Edge, choose Install app. Install before adding records. Each browser or installation may have separate storage.</p></details></article>`
+   ${navigator.standalone||matchMedia('(display-mode: standalone)').matches?'':'<a style="display:block;color:var(--a);margin-top:16px" href="./#devices">How to install Livtora</a>'}</article>`
   const f=view.querySelector('form'),status=f.querySelector('[role=status]')
   f.onsubmit=async e=>{
    e.preventDefault()
