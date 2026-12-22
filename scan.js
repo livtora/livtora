@@ -1,4 +1,4 @@
-const scanBox='<section class="scanner"><strong>Scan a document</strong><small>Choose a clear image or PDF. Attach an image or PDF. Enter the details below.</small><div class="flex"><button type=button class=primary id=camera>Scan document</button><button type=button class=outline id=upload>Upload picture</button></div><button type=button class=link id=importFile>Import from Files</button><img hidden alt="Document preview"><button hidden type=button class=link id=discard>Remove scan</button><small role=status aria-live=polite></small><details id=detected hidden><summary>Review detected text</summary><textarea rows=6 aria-label="Detected text" autocorrect=off spellcheck=false></textarea><button type=button class=link id=reapply>Apply detected text</button></details></section>'
+const scanBox='<section class="scanner"><strong>Scan a document</strong><small>Keep the full page upright and in focus. English text is read here on your device. Check all suggestions.</small><div class="flex"><button type=button class=primary id=camera>Scan document</button><button type=button class=outline id=upload>Upload picture</button></div><button type=button class=link id=importFile>Import from Files</button><img hidden alt="Document preview"><button hidden type=button class=link id=discard>Remove scan</button><small role=status aria-live=polite></small><details id=detected hidden><summary>Review detected text</summary><textarea rows=6 aria-label="Detected text" autocorrect=off spellcheck=false></textarea><button type=button class=link id=reapply>Apply detected text</button></details></section>'
 function setupScan(f,old,refresh){
  let pending, busy=false, draft="", pages=old.pages||1, pdf=!!old.pdf
  const el=s=>f.querySelector(s), img=el('img'),status=el('[role=status]'),discard=el('#discard')
@@ -8,51 +8,75 @@ function setupScan(f,old,refresh){
  function release(){if(draft)device('discardDraft',{draft}).catch(()=>{});draft=''}
  modal.addEventListener('close',release,{once:true})
  if(old.photo){
+  const rescan=document.createElement('button')
+  rescan.id='rescan';rescan.type='button';rescan.className='outline';rescan.textContent='Fill blanks from saved file'
+  rescan.onclick=()=>scan('rescan')
+  discard.after(rescan)
+  discard.addEventListener('click',()=>rescan.remove())
   discard.hidden=false
   pageViewer(img,pager,old)
  }
- discard.onclick=()=>{release();pager.innerHTML='';pages=0;pdf=false;el('textarea').value='';el('#detected').hidden=true;pending=null;show(null);status.textContent='Save to remove the entire scan.'}
+ discard.onclick=()=>{resetSuggestions();refresh();release();pager.innerHTML='';pages=0;pdf=false;el('textarea').value='';el('#detected').hidden=true;pending=null;show(null);status.textContent='Save to remove the entire scan.'}
+ const suggestions=new Map()
+ function resetSuggestions(){
+ for(const [key,value] of suggestions){
+  const field=f.elements[key]
+  if(field.value===value){
+   field.value=''
+   if(key==='target')f.elements.purpose.value='None'
+  }
+  field.classList.remove('filled')
+ }
+ suggestions.clear()
+ }
  function applyText(raw){
+ resetSuggestions()
  const result=parseScan(raw)
- if(f.elements.identifier)f.elements.identifier.value=documentNumber(raw)
- const fields={country:result.country,kind:result.kind,holder:result.owner,target:result.target,owner:resolveOwner(result.owner,raw)}
+ const fields={identifier:documentNumber(raw),birth:result.birth,issued:result.issued,address:scanAddress(raw),country:result.country,kind:result.kind,holder:result.owner,target:result.target,owner:resolveOwner(result.owner,raw)}
  const requested=f.dataset?.requestedOwner
  const mismatch=requested&&fields.owner&&fields.owner!==requested
  if(mismatch)fields.owner=''
- for(const k of ['country','kind','holder','target','owner']){
+ for(const k of Object.keys(fields)){
  const input=f.querySelector('[name="'+k+'"]')
- if(fields[k]){input.value=fields[k];input.classList.add('filled')}
+ if(input.value&&(old.photo||k!=='owner'))continue
+ if(fields[k]){input.value=fields[k];input.classList.add('filled');suggestions.set(k,input.value)}
  else if(k==='owner'&&raw.trim()&&(!requested||result.owner||mismatch))input.value=''
  }
+ if(!suggestions.has('target'))fields.target=''
  if(fields.target){
   f.querySelector('[name=purpose][value=Expiry]').checked=true
   f.elements.target.readOnly=false
  }
  f.elements.country.dispatchEvent(new Event('autofill',{bubbles:true}))
  refresh()
- const count=Object.values(fields).filter(Boolean).length
- status.textContent=(!raw.trim()?'No readable text. Try better lighting or enter details manually.':count+' of 5 fields detected. Verify the form below. ')+(mismatch?'The detected name differs from your selection. Choose the correct person. ':!f.elements.owner?.value&&raw.trim()?'Choose who this is for. ':'')+(fields.target?'Expiry · '+new Date(fields.target+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+(fields.target<day()?' (expired)':'')+'. Tap the date to edit.':result.unclear?'No valid expiry date detected.':'')
+ const count=suggestions.size
+ status.textContent=(!raw.trim()?'No readable text. Try better lighting or enter details manually.':count+' fields detected. Check highlighted details and fill any gaps. ')+(mismatch?'The detected name differs from your selection. Choose the correct person. ':!f.elements.owner?.value&&raw.trim()?'Choose who this is for. ':'')+(fields.target?'Expiry · '+new Date(fields.target+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+(fields.target<day()?' (expired)':'')+'. Tap the date to edit.':result.unclear?'No valid expiry date detected.':'')
  }
  el('#reapply').onclick=()=>applyText(el('textarea').value)
  async function scan(action){
  if(busy)return
  busy=true
- const controls=f.querySelectorAll('button,input,select')
+ const controls=f.querySelectorAll('button,input,select,textarea')
  controls.forEach(b=>b.disabled=true)
- status.textContent='Reading document…'
+ status.textContent='Reading on this device… This can take a moment.'
  try{
- const result=await device(action)
+ const result=await device(action,{key:old.photo})
  if(!f.isConnected||!modal.open)return
+ if(action!=='rescan'){
+ resetSuggestions()
+ el('#rescan')?.remove()
  if(!result.draft)release()
  draft=result.draft||''
  pages=Number(result.pages)||1
  pdf=!!draft
  pending=result.photo;show(pending)
  pageViewer(img,pager,{photo:uid(),pdf,pages},draft,pending)
- el('#detected').hidden=true
+ }
+ el('#detected').hidden=!result.text
  el('textarea').value=result.text||''
  controls.forEach(b=>b.disabled=false)
- status.textContent='File selected.'
+ if(result.text)applyText(result.text)
+ else status.textContent=action==='rescan'?'':'File attached.'
  if(result.issue)status.textContent+=' '+result.issue
  status.scrollIntoView({block:'center'})
  }catch(e){status.textContent=String(e)}
@@ -89,7 +113,7 @@ async function openDoc(i,k=-1){
  own?docAction('Edit','edit','docForm('+i+')'):'',
  own?docAction('Delete','trash','confirmDelete('+i+')',true):''
  ].join('')
- const info=[['For whom',t.owner],['Name on document',t.holder],['Document number',t.number],['Issuing country',t.country],[t.purpose==='Review'?'Review date':'Expiry date',t.target],['Address',own?t.address:null]].filter(x=>x[1]).map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('')
+ const info=[['For whom',t.owner],['Name on document',t.holder],['Document number',t.number],['Issuing country',t.country],['Date of birth',t.birth],['Issue date',t.issued],[t.purpose==='Review'?'Review date':'Expiry date',t.target],['Address',own?t.address:null]].filter(x=>x[1]).map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('')
  const summary=esc([...new Set([t.owner,t.country].filter(Boolean))].join(' · '))
  popup(esc(t.name),`<section class=docReader>
  <small class=docSummary>${summary}</small>

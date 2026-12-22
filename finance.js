@@ -22,7 +22,7 @@ function recordForm(stock,i=-1){
  const old=finances()[i], previous=old?bankValues(old):{}
  const field=(k,title,hint,extra='')=>'<label>'+title+'<input autocomplete="off" name="'+k+'" maxlength=80 placeholder="'+hint+'" '+extra+'></label>'
  popup((old?'Edit ':'Add ')+(stock?'investment':'bank account'),'<form id=fin autocomplete=off><small>Do not enter passwords, PINs, card numbers or login codes.</small>'+
- (stock?'':field('nickname','Private nickname (optional)','Salary, savings or travel'))+
+ (stock?'':bankTools+field('nickname','Private nickname (optional)','Salary, savings or travel'))+
  field('org',stock?'Broker or platform':'Bank name (optional)',stock?'Broker name':'Bank name',stock?'required':'')+
  field('holder','Account holder (optional)','Full name')+
  field('number',stock?'Trading or demat account number (optional)':'Bank account number (optional)',stock&&old?.tail?'Leave blank to keep '+masked(old):'Account number',stock?'type=password':'type=text spellcheck=false autocapitalize=none')+
@@ -46,15 +46,7 @@ function recordForm(stock,i=-1){
   if(f.elements.clear)f.elements.clear.onchange=()=>{input.disabled=f.elements.clear.checked}
  }
  for(const key of ['nickname','org','holder','branch','asset','exchange','units','ifsc','swift','accountType'])if(f.elements[key])f.elements[key].value=old?.[key]||''
-
- if(!stock){
-  const show=f.querySelector('#verifyBank')
-  show.onclick=()=>{
-   const reveal=f.elements.iban.type==='password'
-   f.elements.iban.type=reveal?'text':'password'
-   show.textContent=reveal?'Hide IBAN':'Show IBAN'
-  }
- }
+ if(!stock)setupBankScan(f,old)
  f.onsubmit=async e=>{
  e.preventDefault()
  if(f.reading)return

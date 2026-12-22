@@ -43,6 +43,9 @@ function parseScan(raw){
  ['Birth certificate',/birth certificate|certificate of birth|acte de naissance/i],
  ['National ID card',/identity card|identification card|national id|carte nationale|بطاقة هوية/i],
  ['Vehicle registration',/vehicle registration|registration certificate|mulkiya/i],
+ ['Insurance policy',/insurance policy|policy schedule/i],
+ ['Invoice',/\binvoice\b/i],
+ ['Work permit',/work permit/i],
  ['Health insurance',/health insurance|medical insurance/i]]
  const found=typeTable.find(([,r])=>r.test(s))
  const nation=[['AE',/united arab emirates|\bu\.?a\.?e\b|الإمارات العربية المتحدة/i],['IN',/republic of india|government of india|भारत सरकार|भारत गणराज्य/i],['US',/united states of america|\bUSA\b/i],['GB',/united kingdom|\bUK\b/i],['SA',/kingdom of saudi arabia/i]]
@@ -62,7 +65,7 @@ function parseScan(raw){
  }
  const first=labelled(/\b(?:given names?|first name|prénoms?)\b/i)
  const last=labelled(/\b(?:surname|last name|family name)\b/i)
- let owner=header?(header[3]+' '+header[2]).replace(/<+/g,' ').replace(/ +/g,' ').trim():[first,last].filter(Boolean).join(' ')||labelled(/^(?:full name|name(?: of (?:the )?(?:holder|driver|applicant|owner))?|holder's name|nom|nombre|الاسم|नाम)(?=[:.\s/-]|$)/i)
+ let owner=header?(header[3]+' '+header[2]).replace(/<+/g,' ').replace(/ +/g,' ').trim():[first,last].filter(Boolean).join(' ')||labelled(/^(?:full name|policy holder|insured name|name(?: of (?:the )?(?:holder|driver|applicant|owner))?|holder's name|nom|nombre|الاسم|नाम)(?=[:.\s/-]|$)/i)
  if(!owner&&['Aadhaar','PAN card'].includes(kind)){
  const idx=lines.findIndex(x=>/date of birth|DOB|जन्म/i.test(x))
  if(idx>0&&plausible(lines[idx-1]))owner=lines[idx-1]
@@ -87,7 +90,9 @@ function parseScan(raw){
  if(check===+second[27])target=validDate(2000+Number(d.slice(0,2)),d.slice(2,4),d.slice(4))||target
  }
  }
- return {country,kind,owner,target,unclear:target?'':unclear}
+ const birth=labelledDate(numericText,/\b(?:date of birth|birth date|d\.?o\.?b\.?)\b/i,order)
+ const issued=labelledDate(numericText,/\b(?:date of issue|issue date|issued on|date of issuance)\b/i,order)
+ return {country,kind,owner,target,birth,issued,unclear:target?'':unclear}
 }
 function normalizeName(v){return v.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
 function resolveOwner(value,raw){
@@ -98,4 +103,25 @@ function resolveOwner(value,raw){
  const lines=raw.split('\n').map(normalizeName)
  const matches=people.filter(([,x])=>lines.includes(normalizeName(x)))
  return matches.length===1?matches[0][0]:''
+}
+
+function scanAddress(raw){
+ const lines=raw.split(/[\r\n]+/).map(x=>x.trim()).filter(Boolean)
+ const label=/^(?:(?:permanent|residential|present|mailing|home)\s+)?address\b[\s:.-]*/i
+ const i=lines.findIndex(x=>label.test(x))
+ if(i<0)return ''
+ const parts=[]
+ for(const line of [lines[i].replace(label,''),...lines.slice(i+1,i+4)]){
+  if(!line)continue
+  if(/^(?:name|signature|sex|gender|nationality|dob|exp|date|issued|issue|address|document|passport|id|phone|mobile|email|valid|[A-Z]{1,2}<)|\d{4}[- ]\d{4}[- ]\d{4}|@/i.test(line))break
+  parts.push(line)
+  if(!/[,;-]$/.test(line))break
+ }
+ return parts.join(' ').slice(0,400)
+}
+function labelledDate(text,label,order){
+ const rest=text.match(label)
+ if(!rest)return ''
+ const date=text.slice(rest.index+rest[0].length).match(/^[\s:.-]*(\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[ ./-]+(?:\d{1,2}|[a-z]{3,9})[ ./-]+\d{4}|[a-z]{3,9} \d{1,2},? \d{4})\b/i)
+ return date?readDate(date[1],order):''
 }

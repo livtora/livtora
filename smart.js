@@ -1,5 +1,5 @@
 function documentNumber(text){
- const raw=text.toUpperCase().replace(/[–—]/g,'-')
+ const raw=text.toUpperCase().replace(/[٠-٩۰-۹]/g,x=>String(x.charCodeAt(0)&15)).replace(/[–—]/g,'-')
  const id=raw.match(/\b784[- ]?\d{4}[- ]?\d{7}[- ]?\d\b/)||raw.match(/\b[A-Z]{5}\d{4}[A-Z]\b/)
  if(id)return id[0]
  if(/AADHAAR|UIDAI/.test(raw)){
@@ -10,13 +10,15 @@ function documentNumber(text){
  if(dl)return dl[1]
  const reg=raw.match(/\b(?:REGISTRATION|REGN\.?)\s*(?:NO\.?|NUMBER|#)\s*[:.]?\s*([A-Z]{2}[- ]?\d{1,2}[- ]?[A-Z]{1,3}[- ]?\d{4})\b/)
  if(reg)return reg[1]
- const label=raw.match(/\b(?:PASSPORT|DOCUMENT|LICEN[CS]E|VISA|ID)\s*(?:NO\.?|NUMBER|#)\s*[:.]?\s*([A-Z0-9][A-Z0-9\/-]{4,29})\b/)
+ const mrz=raw.replace(/[ \t]/g,'').match(/(?:^|\n)([A-Z0-9<]{9})\d[A-Z<]{3}\d{7}[MFX<]\d{7}/)
+ if(mrz&&/^P[A-Z<][A-Z]{3}/m.test(raw))return mrz[1].replace(/<+$/,'')
+ const label=raw.match(/\b(?:PASSPORT|DOCUMENT|LICEN[CS]E|VISA|ID|POLICY|CERTIFICATE|PERMIT|INVOICE|MEMBER|REGISTRATION|REFERENCE|FILE)\s*(?:NO\.?|NUMBER|#)\s*[:.]?\s*([A-Z0-9][A-Z0-9\/-]{4,29})\b/)
  return label&&/\d/.test(label[1])?label[1]:''
 }
 function smartRecord(item,source){
  const raw=item.text||'',x=parseScan(raw), match=resolveOwner(x.owner,raw)
  const owner=source?(match&&match!==source.who||!match&&x.owner?'':source.who):match
- return {docId:uid(),country:x.country||'',name:x.kind||'',holder:x.owner||'',number:documentNumber(raw),owner,
+ return {docId:uid(),country:x.country||'',name:x.kind||'',holder:x.owner||'',birth:x.birth,issued:x.issued,number:documentNumber(raw),address:scanAddress(raw),owner,
  target:x.target||null,purpose:x.target?'Expiry':'None',date:x.target?notifyDate(x.target,30):null,lead:x.target?30:null,
  cat:'Government',k:'file',pages:Number(item.pages)||1,pdf:!!item.draft,photo:item.photo,people:[],downloads:[]}
 }
@@ -27,7 +29,12 @@ async function offerShared(){
  const r=await device('incoming')
  if(r?.failed==='yes')warning('A shared file could not be opened. Try saving it to Files first.')
  if(Number(r?.count)>0&&!modal.open&&!batch){
-  await smartImport(null,true)
+  popup('Shared with Livtora','<p>Read '+Number(r.count)+' shared file(s) on this device? Review the details before saving.</p><button class=primary id=receive>Scan and review</button><button class=link id=ignore>Discard</button>')
+  const discard=async()=>{modal.oncancel=null;await device('dismiss');modal.close()}
+  modal.querySelector('[aria-label=Close]').onclick=discard
+  modal.querySelector('#ignore').onclick=discard
+  modal.oncancel=e=>{e.preventDefault();discard()}
+  modal.querySelector('#receive').onclick=()=>smartImport(null,true)
  }
  }catch{}
 }
@@ -46,7 +53,7 @@ async function smartImport(source=null,incoming=false){
  try{
  const item=await device('nextFile')
  if(!item.photo)throw Error()
- b.items.push({name,record:smartRecord(item,source),issue:item.issue})
+ b.items.push({name,record:smartRecord(item,source),issue:item.issue,text:item.text})
  }catch{b.items.push({name,issue:'Cannot read this file. Check PDF lock or file format.'})}
  }
  if(!b.items.length){endBatch();return}

@@ -76,6 +76,13 @@ const phone=(()=>{
   req.onupgradeneeded=()=>req.result.createObjectStore('files')
   db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)})
   if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>warning('Offline installation unavailable.'))
+  if(location.hash.startsWith('#incoming=')){
+   const id=location.hash.slice(10)
+   history.replaceState(null,'',location.pathname)
+   try{incoming=await collect(id)}catch{}
+   if(!incoming.length)warning('Share unavailable. Save to Files, then choose Add document → Import from Files.')
+   else warning('Unlock to review '+incoming.length+' shared file(s). Nothing has been saved yet.')
+  }
   await unlock()
  }
  function base32(bytes){
@@ -113,6 +120,16 @@ const phone=(()=>{
   await put('auth',JSON.stringify(enabled?config:null))
   pending=null;session=true;attempts=0;return {enabled}
  }
+ let incoming=[]
+ function collect(id){
+  return new Promise((ok,no)=>{
+   if(!/^[a-f0-9-]{36}$/.test(id)||!navigator.serviceWorker?.controller)return no()
+   const channel=new MessageChannel()
+   const timer=setTimeout(()=>{channel.port1.close();no()},5000)
+   channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();ok(e.data)}
+   navigator.serviceWorker.controller.postMessage({take:id},[channel.port2])
+  })
+ }
  function choose(multiple,camera){
   return new Promise((ok,no)=>{
    const input=document.createElement('input')
@@ -145,7 +162,10 @@ const phone=(()=>{
   if(action==='lock')return lock()
   if(action==='authenticator')return authCode(x)
   if(!session)throw Error('Locked')
-  if(action==='previous'||action==='incoming'||action==='alerts'||action==='discardDraft')return false
+  if(action==='incoming')return {count:incoming.length}
+  if(action==='dismiss'){incoming=[];warning('');return}
+  if(action==='takeIncoming'){queue=incoming;incoming=[];warning('');return queue.map(x=>x.name)}
+  if(action==='previous'||action==='alerts'||action==='discardDraft')return false
   if(action==='get')return get(x.key)
   if(action==='put')return put(x.key,x.value,x.batch)
   if(action==='delete'||action==='eraseLocal'){
@@ -159,10 +179,15 @@ const phone=(()=>{
   if(action==='clearBatch'){queue=[];stage.clear();return true}
   if(action==='nextFile'){
    const photo=crypto.randomUUID()
-   stage.set(photo,await readFile(queue.shift()))
-   return {photo,text:'',issue:'Enter the details for this file.'}
+   const file=queue.shift()
+   stage.set(photo,await readFile(file))
+   return {photo,...await readDocument(file)}
   }
-  if(['camera','photo','file'].includes(action))return {photo:await readFile((await choose(false,action==='camera'))[0]),text:'',issue:'Enter the details manually.'}
+  if(['camera','photo','file'].includes(action)){
+   const [file]=await choose(false,action==='camera')
+   return {photo:await readFile(file),...await readDocument(file,x.purpose==='bank')}
+  }
+  if(action==='rescan')return readDocument(await original(x.key))
   if(action==='export'){download(await original(x.key));return 'Download requested.'}
   if(action==='shareText'){
    if(navigator.share)return navigator.share({text:x.text})
